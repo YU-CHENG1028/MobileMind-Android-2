@@ -82,7 +82,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="您好，劉善行！"
+                    android:text="歡迎回來！"
                     android:textColor="#1D1B20"
                     android:textSize="24sp"
                     android:textStyle="bold" />
