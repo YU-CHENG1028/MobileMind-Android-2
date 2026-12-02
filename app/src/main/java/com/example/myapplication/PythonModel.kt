@@ -60,6 +60,7 @@ data class TaskEndMessage(
     @SerializedName("task_result") val taskResult: String, // 任務結果
     @SerializedName("task_process") val taskProcess: String, // 任務逐步步數/執行步數/失敗步數
     @SerializedName("error_reason") val errorReason: String?, // 失敗原因(若失敗)，允許為 null
+    @SerializedName("final_answer") val finalAnswer: String?, // 結果資訊（例如查到的 Android 版本、新增的行程內容），舊版後端沒有此欄位時為 null
     @SerializedName("sent_time") val sentTime: String
 )
 

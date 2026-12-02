@@ -340,7 +340,12 @@ class MainActivity : AppCompatActivity() {
                     // lastReceivedUiJson 是 UiTreeService 那邊已經轉好的 JSON 字串，
                     // 這裡要先 parse 回 JsonElement，才能讓 Gson 把它當成巢狀物件序列化，
                     // 而不是被當成單純字串再包一層雙重編碼
-                    uiTree = com.google.gson.JsonParser.parseString(lastReceivedUiJson),
+                    // 畫面切換中 rootInActiveWindow 為 null 時，UiTreeService 會送出字串 "null"，
+                    // parse 出來是 JsonNull，Gson 預設會把 null 欄位整個省略，後端就收不到 ui_tree 而 KeyError，
+                    // 所以這裡把 JsonNull 換成空物件，確保 ui_tree 欄位一定存在
+                    uiTree = com.google.gson.JsonParser.parseString(lastReceivedUiJson).let {
+                        if (it.isJsonNull) com.google.gson.JsonObject() else it
+                    },
                     screenShot = latestScreenshotBase64,
                     sentTime = currentTime
                 )
@@ -668,6 +673,7 @@ class MainActivity : AppCompatActivity() {
         val result = data.taskResult
         val process = data.taskProcess
         val errorReason = data.errorReason
+        val finalAnswer = data.finalAnswer
         val stats = parseTaskProcess(process)
         val isSuccess = result.contains("成功") && !result.contains("失敗")
 
@@ -677,12 +683,12 @@ class MainActivity : AppCompatActivity() {
             notificationManager.cancel(TaskActionReceiver.NOTIFICATION_ID)  // 撤掉任務開始通知
             notificationManager.cancel(TaskActionReceiver.NOTIFICATION_ID_SENSITIVE) // 任務都結束了，敏感操作確認也不用留著
 
-            showTaskResult(result, isSuccess, stats, process, errorReason)
+            showTaskResult(result, isSuccess, stats, process, errorReason, finalAnswer)
         }
 
         // 跟 action_check 一樣用通知：任務多半是 AI 在別的 App 裡操作，
         // 使用者不一定停在本 App，結束時要能從通知列看到結果
-        sendTaskEndNotification(result, isSuccess, stats, process, errorReason)
+        sendTaskEndNotification(result, isSuccess, stats, process, errorReason, finalAnswer)
     }
 
     // 後端 task_process 是一段多行文字，例如：
@@ -709,11 +715,13 @@ class MainActivity : AppCompatActivity() {
         isSuccess: Boolean,
         stats: TaskStats,
         rawProcess: String,
-        errorReason: String?
+        errorReason: String?,
+        finalAnswer: String?
     ) {
         if (!stats.isParsed) {
             // 格式不如預期時，退回一般文字顯示，避免資訊遺失
-            showResult("🏁 任務結束！結果: $result\n${rawProcess.trim()}")
+            val answerText = if (!finalAnswer.isNullOrBlank()) "\n\n📋 結果資訊：\n$finalAnswer" else ""
+            showResult("🏁 任務結束！結果: $result\n${rawProcess.trim()}$answerText")
             return
         }
 
@@ -726,6 +734,14 @@ class MainActivity : AppCompatActivity() {
         binding.tvStatusBadge.background.mutate().setTint(accent)
         binding.tvResultTitle.text = if (isSuccess) "任務完成" else "任務失敗"
         binding.tvResultSubtitle.text = result
+
+        // 結果資訊（例如查到的 Android 版本、新增的行程內容）
+        if (!finalAnswer.isNullOrBlank()) {
+            binding.tvFinalAnswer.text = finalAnswer.trim()
+            binding.layoutFinalAnswer.visibility = android.view.View.VISIBLE
+        } else {
+            binding.layoutFinalAnswer.visibility = android.view.View.GONE
+        }
 
         binding.tvTotalSteps.text = (stats.total ?: "-").toString()
         binding.tvSuccessSteps.text = (stats.success ?: "-").toString()
@@ -751,7 +767,8 @@ class MainActivity : AppCompatActivity() {
         isSuccess: Boolean,
         stats: TaskStats,
         rawProcess: String,
-        errorReason: String?
+        errorReason: String?,
+        finalAnswer: String?
     ) {
         val channelId = "mobilemind_task_channel"
         val notificationManager = getSystemService(NOTIFICATION_SERVICE)
@@ -782,6 +799,7 @@ class MainActivity : AppCompatActivity() {
         }
         val bigText = buildString {
             append(result)
+            if (!finalAnswer.isNullOrBlank()) append("\n").append(finalAnswer.trim())
             append("\n").append(summary)
             if (!errorReason.isNullOrBlank()) append("\n失敗原因：").append(errorReason)
         }
@@ -789,7 +807,8 @@ class MainActivity : AppCompatActivity() {
         val notification = androidx.core.app.NotificationCompat.Builder(this, channelId)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
             .setContentTitle(if (isSuccess) "✅ 任務完成" else "❌ 任務失敗")
-            .setContentText(summary)
+            // 有結果資訊時優先顯示在通知摘要列，使用者不用打開 APP 就能看到答案
+            .setContentText(if (!finalAnswer.isNullOrBlank()) finalAnswer.trim() else summary)
             .setStyle(androidx.core.app.NotificationCompat.BigTextStyle().bigText(bigText))
             .setPriority(androidx.core.app.NotificationCompat.PRIORITY_HIGH)
             .setCategory(androidx.core.app.NotificationCompat.CATEGORY_STATUS)
